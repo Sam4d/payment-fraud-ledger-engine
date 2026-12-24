@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+data/*.parquet
+mlflow.db
+mlruns/
+artifacts/*.joblib
+artifacts/drift_report.html
+.env

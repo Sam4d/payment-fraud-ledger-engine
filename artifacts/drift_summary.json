@@ -1,0 +1,28 @@
+{
+  "psi_overall": {
+    "amount_cents": 0.0003,
+    "mcc_code": 0.0002,
+    "country_code_id": 0.0002,
+    "card_cnt_1m": 0.0001,
+    "card_sum_1h": 0.0,
+    "amt_to_card_avg_24h": 0.0002,
+    "calibrated_prob": 0.001
+  },
+  "psi_fraud_segment": {
+    "amount_cents": 5.8224,
+    "mcc_code": 5.922,
+    "country_code_id": 0.0053,
+    "card_cnt_1m": 0.0178,
+    "card_sum_1h": 2.754,
+    "amt_to_card_avg_24h": 0.2781,
+    "calibrated_prob": 2.4975
+  },
+  "max_psi": 5.922,
+  "ref_pr_auc": 0.7996,
+  "cur_pr_auc": 1.0,
+  "ref_eml_loss_usd": 18183.88,
+  "cur_eml_loss_usd": 0.0,
+  "eml_degradation_pct": -100.0,
+  "retrain_triggered": true,
+  "evidently_report_html": "artifacts/drift_report.html"
+}
