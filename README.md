@@ -1,8 +1,11 @@
-# Payment Fraud Scoring & Ledger Reconciliation Engine
+# Payment fraud scoring and ledger reconciliation
 
-**Real-time card authorization fraud scoring paired with an idempotent double-entry ledger reconciliation pipeline, engineered for low-latency inference, point-in-time feature parity, dollar-calibrated decisioning, and crash-safe financial accounting.**
+This project simulates card payments from authorization through settlement. A LightGBM model estimates fraud risk, and the decision engine weighs the expected cost of fraud against the cost of declining a legitimate purchase.
 
-[![GitHub Repo](https://img.shields.io/badge/GitHub-Sam4d%2Fpayment--fraud--ledger--engine-111827?style=flat-square&logo=github&logoColor=white)](https://github.com/Sam4d/payment-fraud-ledger-engine)
+Two failure cases drive the design. Training on future information can make a model look better than it is, so historical features use only data available at authorization time. Replaying a payment event can double-count money, so the PostgreSQL ledger records each posting only once.
+
+[Explore the architecture](#02-system-architecture--data-flow) · [Review test results](#10-verified-test-bench--benchmark-results) · [Run locally](#12-complete-runbook-setup-inference-streaming--load-tests)
+
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-111827?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
 [![LightGBM](https://img.shields.io/badge/Model-LightGBM%20%2B%20C%2B%2B%20TreeSHAP-D92B2B?style=flat-square)](https://lightgbm.readthedocs.io/)
 [![FastAPI](https://img.shields.io/badge/Serving-FastAPI%20%2B%20uvloop-111827?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
