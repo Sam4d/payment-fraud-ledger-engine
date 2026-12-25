@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="326" viewBox="0 0 1000 326"><title>Redis and DuckDB feature parity</title><rect width="100%" height="100%" rx="14" fill="#f8fafc"/>
+<rect x="280" y="18" width="440" height="74" fill="#111827" stroke="#111827" rx="8"/>
+<text x="500.0" y="48" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="white">Historical payments</text>
+<text x="500.0" y="72" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle" fill="white">Ordered by event time and transaction ID</text>
+<path d="M500 92 L257 125" stroke="#475569" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#475569" transform="translate(257 125) rotate(172.26640190097714)"/>
+<rect x="44" y="126" width="426" height="74" fill="white" stroke="#cbd5e1" rx="8"/>
+<text x="257.0" y="156" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#111827">Redis Lua</text>
+<text x="257.0" y="180" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle" fill="#475569">Replay each payment at its event time</text>
+<path d="M257 200 L500 233" stroke="#475569" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#475569" transform="translate(500 233) rotate(7.7335980990228625)"/>
+<path d="M500 92 L743 125" stroke="#475569" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#475569" transform="translate(743 125) rotate(7.7335980990228625)"/>
+<rect x="530" y="126" width="426" height="74" fill="white" stroke="#cbd5e1" rx="8"/>
+<text x="743.0" y="156" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="#111827">DuckDB</text>
+<text x="743.0" y="180" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle" fill="#475569">Compute windows over prior events</text>
+<path d="M743 200 L500 233" stroke="#475569" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#475569" transform="translate(500 233) rotate(172.26640190097714)"/>
+<rect x="240" y="234" width="520" height="74" fill="#c72130" stroke="#c72130" rx="8"/>
+<text x="500.0" y="264" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="middle" fill="white">Compare all 22 features</text>
+<text x="500.0" y="288" font-family="Arial, sans-serif" font-size="16" font-weight="400" text-anchor="middle" fill="white">Maximum absolute difference below 0.000001</text>
+</svg>

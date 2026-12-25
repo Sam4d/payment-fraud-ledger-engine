@@ -6,14 +6,7 @@ Two failure cases drive the design. Training on future information can make a mo
 
 [Explore the architecture](#02-system-architecture--data-flow) · [Review test results](#10-verified-test-bench--benchmark-results) · [Run locally](#12-complete-runbook-setup-inference-streaming--load-tests)
 
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-111827?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
-[![LightGBM](https://img.shields.io/badge/Model-LightGBM%20%2B%20C%2B%2B%20TreeSHAP-D92B2B?style=flat-square)](https://lightgbm.readthedocs.io/)
-[![FastAPI](https://img.shields.io/badge/Serving-FastAPI%20%2B%20uvloop-111827?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
-[![Feature Store](https://img.shields.io/badge/Features-Redis%20Lua%20%2B%20DuckDB%20ASOF-111827?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
-[![Streaming](https://img.shields.io/badge/Streaming-Redpanda%20%2B%20Outbox-111827?style=flat-square)](https://redpanda.com/)
-[![Ledger](https://img.shields.io/badge/Ledger-PostgreSQL%2016%20ACID-111827?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
-[![MLOps](https://img.shields.io/badge/MLOps-MLflow%20%2B%20Evidently-111827?style=flat-square)](https://mlflow.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-6B7280?style=flat-square)](LICENSE)
+![Python 3.11+, LightGBM, FastAPI, Redis, DuckDB, PostgreSQL, Redpanda, MLflow and 20 passing tests](docs/assets/stack.svg)
 
 ---
 
@@ -56,68 +49,11 @@ Static notebook classifiers rarely survive contact with production payment traff
 
 The system separates the **synchronous authorization hot path** from the **asynchronous streaming ledger** and **scheduled MLOps lifecycle**, keeping downstream clearing, reconciliation, and drift jobs off the live payment approval path.
 
-```mermaid
-flowchart LR
-    classDef hot fill:#111827,stroke:#111827,color:#FFFFFF,stroke-width:1.5px;
-    classDef red fill:#D92B2B,stroke:#D92B2B,color:#FFFFFF,stroke-width:1.5px;
-    classDef cold fill:#F9FAFB,stroke:#111827,color:#111827,stroke-width:1.2px;
-    classDef store fill:#E5E7EB,stroke:#111827,color:#111827,stroke-width:1.2px;
-
-    subgraph HOT["01. SYNCHRONOUS HOT PATH (< 38 ms P99 TARGET)"]
-        GW["Payment Gateway / Locust"]:::cold -->|"POST /v1/score"| API["FastAPI + uvloop"]:::hot
-        API <-->|"1x Pipelined EVALSHA<br/>Card + Merchant ZSETs"| REDIS[("Redis 7.4<br/>Velocity Store")]:::store
-        API -->|"NumPy float64[22]"| ML["Calibrated LightGBM<br/>+ C++ TreeSHAP + EML"]:::red
-    end
-
-    subgraph COLD["02. ASYNCHRONOUS LEDGER & RECONCILIATION PATH"]
-        ML -->|"Single ACID Txn:<br/>authorizations + outbox"| PG[("PostgreSQL 16<br/>Ledger & Outbox")]:::store
-        PG -->|"FOR UPDATE SKIP LOCKED"| RELAY["Outbox Relay Worker"]:::cold
-        RELAY -->|"Idempotent Producer<br/>acks=all"| RP{{"Redpanda (Kafka)<br/>6-Partition Topics"}}:::cold
-        RP -->|"Manual Offset Commit"| CONS["Idempotent Ledger<br/>Consumers"]:::cold
-        RP -.->|"Schema / JSON Errors"| DLQ[("payments.dlq")]:::store
-        CONS -->|"ON CONFLICT (sha256)<br/>DO NOTHING"| PG
-        PG <-->|"Check DEBIT == CREDIT<br/>& Auth vs. Settled"| RECON["Reconciliation Worker"]:::cold
-    end
-
-    subgraph MLOPS["03. DRIFT & GOVERNANCE LIFECYCLE"]
-        PG -->|"30-Day Matured<br/>Chargeback Labels"| DRIFT["Evidently PSI &<br/>Concept Drift Monitor"]:::cold
-        DRIFT -->|"PSI > 0.20 or<br/>EML Loss +15%"| GATE["Recency Retrain +<br/>4-Stage Promotion Gate"]:::red
-        GATE -->|"Promote @champion"| MLF[("MLflow Registry")]:::store
-        MLF -.->|"Artifact Reload"| API
-    end
-```
+![Checkout, asynchronous ledger posting and model updates](docs/assets/payment-architecture.svg)
 
 ### End-to-End Transaction Sequence
 
-```mermaid
-sequenceDiagram
-    autonumber
-    participant Client as Payment Gateway
-    participant API as FastAPI (/v1/score)
-    participant Redis as Redis 7 (Lua ZSET)
-    participant PG as PostgreSQL 16
-    participant Relay as Outbox Relay
-    participant RP as Redpanda Broker
-    participant Cons as Ledger Consumer
-
-    Client->>API: POST /v1/score (AuthRequest JSON)
-    API->>Redis: Pipelined EVALSHA (card_token + merchant_id)
-    Note over Redis: Evict >24h, aggregate [ts-W, ts-1],<br/>ZADD current txn, EXPIRE 25h
-    Redis-->>API: 1m / 1h / 24h counts, sums & unique counterparties
-    Note over API: Build 22-feature NumPy vector<br/>LightGBM -> Isotonic -> EML -> C++ TreeSHAP
-    API->>PG: BEGIN; INSERT authorizations; INSERT outbox_events; COMMIT
-    API-->>Client: 200 OK (APPROVE / CHALLENGE / DECLINE + Reason Codes)
-
-    loop Poll every 200 ms
-        Relay->>PG: SELECT PENDING outbox_events FOR UPDATE SKIP LOCKED
-        Relay->>RP: Produce to payments.authorized (enable.idempotence=true)
-        Relay->>PG: UPDATE outbox_events SET status = 'PUBLISHED'
-    end
-
-    RP->>Cons: Deliver AuthorizedEvent / SettlementEvent / ChargebackEvent
-    Cons->>PG: INSERT balanced DEBIT + CREDIT (ON CONFLICT idempotency_key DO NOTHING)
-    Cons->>RP: Synchronous offset commit AFTER Postgres commit
-```
+![The relay waits for broker confirmation and consumers commit offsets after posting](docs/assets/payment-sequence.svg)
 
 <details>
 <summary><strong>Terminal-Friendly ASCII Data-Flow Blueprint</strong></summary>
@@ -194,24 +130,9 @@ Rolling velocity signals (such as *"how many transactions hit this card in the p
 
 **Historical replay.** The parity tests use `enforce_wall_clock=False` in an isolated Redis namespace so Redis and DuckDB use the same event timestamps. Live scoring replaces timestamps more than 24 hours old or more than 5 seconds ahead with the server time.
 
-Both the online Redis Lua script (`src/features/lua/velocity.lua`) and the offline DuckDB query (`src/features/offline_asof.py`) evaluate the same closed millisecond interval strictly prior to event timestamp $t$:
+The Redis Lua script and DuckDB query both count events in `[t − W, t − 1]` milliseconds. The windows span one minute, one hour and 24 hours. A payment exactly one window old counts. Payments at the current millisecond are excluded, even when one arrived first.
 
-$$[t - W,\; t - 1]$$
-
-for $W \in \{60\,000,\; 3\,600\,000,\; 86\,400\,000\}$ milliseconds (`1m`, `1h`, `24h`), and both feed raw counts into the same vector builder (`build_feature_vector` in `src/features/schema.py`).
-
-```mermaid
-flowchart TB
-    classDef box fill:#F9FAFB,stroke:#111827,color:#111827,stroke-width:1.2px;
-    classDef check fill:#D92B2B,stroke:#D92B2B,color:#FFFFFF,stroke-width:1.5px;
-
-    RAW["Chronological Payment Events<br/>(txn_id, card_token, merchant_id, amount_cents, event_ts_ms)"]:::box
-    RAW -->|"Sequential Live Replay"| ON["Online Path: Redis Sorted Sets<br/>velocity.lua: ZRANGEBYSCORE [ts - W, ts - 1]"]:::box
-    RAW -->|"Batch Analytical SQL"| OFF["Offline Path: DuckDB Window Query<br/>RANGE BETWEEN W PRECEDING AND 1 PRECEDING"]:::box
-    ON --> VEC["Shared Vector Builder (src/features/schema.py)"]:::box
-    OFF --> VEC
-    VEC --> PARITY["Parity Test Suite (tests/test_feature_parity.py)<br/>Assert max(abs(Online - Offline)) < 1e-6"]:::check
-```
+![Redis and DuckDB compute 22 features from the same historical payments](docs/assets/feature-parity.svg)
 
 ### Inside the Atomic Redis Lua Script (`src/features/lua/velocity.lua`)
 
@@ -225,14 +146,14 @@ On each `/v1/score` request, FastAPI pipelines both card and merchant `EVALSHA` 
 3. **Single-Pass Aggregation:** Iterates once in Lua memory to compute `1m`, `1h`, and `24h` counts and spend sums, plus a Lua table tracking distinct `24h` counterparties (`uniq_24h`).
 4. **Append Current Event & TTL:** `ZADD` records the current transaction and `EXPIRE key 90000` sets a 25-hour self-cleaning expiration so inactive keys age out automatically.
 
-**Timeout Fallback:** `AsyncRedisVelocityStore` configures a `10 ms` per-command socket timeout (`1.0s` initial connect timeout). If Redis times out under fault conditions, `/v1/score` increments `redis_fallback_total`, sets `"degraded_features": true`, and scores with zero-velocity defaults so transient cache hiccups do not block live checkout traffic.
+**Timeout Fallback:** `AsyncRedisVelocityStore` configures a minimum `25 ms` socket timeout (`1.0s` initial connect timeout). If Redis times out under fault conditions, `/v1/score` increments `redis_fallback_total`, sets `"degraded_features": true`, and scores with zero-velocity defaults so transient cache hiccups do not block live checkout traffic.
 
 ### Complete 22-Feature Schema
 
 | # | Feature Name | Category | Definition / Window | Primary Fraud Signal |
 |---:|---|---|---|---|
 | 1 | `amount_cents` | Transaction Context | Raw payment amount in integer cents | Dollar exposure for tree splits & EML scaling |
-| 2 | `log_amount` | Transaction Context | $\ln(1 + \text{amount\_cents})$ | Compresses heavy right-tail ticket sizes |
+| 2 | `log_amount` | Transaction Context | `ln(1 + amount_cents)` | Compresses heavy right-tail ticket sizes |
 | 3 | `card_present` | Transaction Context | `1.0` physical chip/tap, `0.0` online CNP | Online card-not-present attacks carry higher base risk |
 | 4 | `mcc_code` | Transaction Context | Integer-mapped Merchant Category Code | Separates everyday grocery (`5411`) from crypto/quasi-cash (`6051`) |
 | 5 | `country_code_id` | Transaction Context | Integer-mapped ISO country code | Captures cross-border geographic risk |
@@ -262,7 +183,7 @@ Public anonymized datasets strip out raw card/merchant identifiers, millisecond 
 
 ### Traffic Distribution & Three Fraud Archetypes (`0.2500%` Fraud / `1:400` Ratio)
 
-- **Legitimate Traffic (`598,500` txns):** Card and merchant frequencies follow Zipfian power laws ($\alpha_{\text{card}}=0.72$, $\alpha_{\text{merch}}=0.85$) to produce realistic hot-merchant key contention. Timestamps follow a 24-hour diurnal cycle, and each card samples around its own log-normal spend baseline (`~$15 to $180` typical ticket).
+- **Legitimate Traffic (`598,500` txns):** Card and merchant frequencies follow Zipfian power laws (card exponent `0.72`, merchant exponent `0.85`) to produce realistic hot-merchant key contention. Timestamps follow a 24-hour diurnal cycle, and each card samples around its own log-normal spend baseline (`~$15 to $180` typical ticket).
 - **Fraudulent Traffic (`1,500` txns across 3 behavioral patterns):**
 
 | Archetype | Share | Count | Behavioral Pattern |
@@ -273,7 +194,7 @@ Public anonymized datasets strip out raw card/merchant identifiers, millisecond 
 
 ### 30-Day Chargeback Maturation Lag & Chronological Partitioning
 
-In live card acquiring, fraud labels rarely arrive at transaction time. Cardholders review statements, contact their issuing bank, and file chargebacks weeks later. Every simulated fraud event receives a `chargeback_ts_ms` offset sampled from a right-skewed $\text{Gamma}(k=3.8, \theta=4.1)$ distribution (**median `14.8` days, P90 `26.7` days, P95 `31.6` days**).
+In live card acquiring, fraud labels rarely arrive at transaction time. Cardholders review statements, contact their issuing bank, and file chargebacks weeks later. Every simulated fraud event receives a `chargeback_ts_ms` offset sampled from a right-skewed `Gamma(k=3.8, θ=4.1)` distribution (**median `14.8` days, P90 `26.7` days, P95 `31.6` days**).
 
 Training naively on unmatured recent days treats pending frauds as clean negatives. We enforce chronological splits with an explicit out-of-time calibration partition and reserve Days `75-89` for post-deployment drift testing:
 
@@ -297,27 +218,21 @@ Synthetic oversampling (SMOTE) or heavy class reweighting (`scale_pos_weight = 4
 ### Why Fixed Probability Thresholds Sub-Optimize Dollar Loss
 
 A static F1-optimal cutoff (`thr = 0.14` on our validation split) ignores transaction size:
-- On a **`$2,500` electronics order** with calibrated fraud probability $p = 0.12$, a static `0.14` threshold **approves** the payment despite $0.12 \times (\$2,500 + \$25) = \$303.00$ in expected chargeback loss.
-- On a **`$6` cafe purchase** with $p = 0.16$, a static `0.14` threshold **declines** the customer, risking `$8.12` in false-decline churn and lost margin to avoid `$4.96` in expected fraud.
+- On a **`$2,500` electronics order** with calibrated fraud probability `p = 0.12`, a static `0.14` threshold **approves** the payment despite $0.12 \times (\$2,500 + \$25) = \$303.00$ in expected chargeback loss.
+- On a **`$6` cafe purchase** with `p = 0.16`, a static `0.14` threshold **declines** the customer, risking `$8.12` in false-decline churn and lost margin to avoid `$4.96` in expected fraud.
 
 ### Amount-Aware Expected-Loss Policy (`src/ml/expected_loss.py`)
 
-Using calibrated probability $p = \hat{P}(\text{fraud} \mid x)$, transaction amount $A$, and configurable unit economics (`src/common/config.py`, modeled here with illustrative card-acquiring assumptions: `$25.00` fixed chargeback fee $C_{\text{cb}}$, `2.0%` interchange/margin rate $\alpha$, `$8.00` false-decline customer churn cost $C_{\text{churn}}$, and `$1.50` 3DS challenge friction $C_{\text{3ds}}$):
+Let `p` be the calibrated fraud probability and `A` the payment amount in dollars. The default policy uses a `$25` chargeback fee, a 2% margin and an `$8` churn cost for a false decline.
 
-$$\mathbb{E}[\text{Loss}_{\text{approve}}] = p \cdot (A + C_{\text{cb}})$$
+| Action | Expected loss in dollars |
+|---|---|
+| Approve | `p × (A + 25)` |
+| Decline | `(1 − p) × (0.02 × A + 8)` |
 
-$$\mathbb{E}[\text{Loss}_{\text{decline}}] = (1 - p) \cdot (\alpha A + C_{\text{churn}})$$
+The costs are equal at `p* = (0.02 × A + 8) / (1.02 × A + 33)`. The service requests extra verification when `0.75 × p* ≤ p < 1.25 × p*`. The portfolio evaluation assumes `$1.50` in friction for each legitimate payment challenged.
 
-Equating expected approval loss and expected decline loss yields the **amount-dependent indifference probability** $p^*(A)$:
-
-$$p^*(A) = \frac{\alpha A + C_{\text{churn}}}{A(1 + \alpha) + C_{\text{cb}} + C_{\text{churn}}}$$
-
-A $\pm 25\%$ band around $p^*(A)$ routes borderline transactions to **3-D Secure (`CHALLENGE`)**:
-- **`APPROVE`** when $p < 0.75 \cdot p^*(A)$
-- **`CHALLENGE`** when $0.75 \cdot p^*(A) \le p < 1.25 \cdot p^*(A)$
-- **`DECLINE`** when $p \ge 1.25 \cdot p^*(A)$
-
-| Transaction Amount ($A$) | Indifference $p^*(A)$ | `APPROVE` Region | `CHALLENGE` Band (3DS) | `DECLINE` Region |
+| Transaction Amount | Indifference `p*` | `APPROVE` Region | `CHALLENGE` Band (3DS) | `DECLINE` Region |
 |---:|---:|---:|---:|---:|
 | **$10.00** | `18.98%` | `< 14.24%` | `14.24% to 23.73%` | `>= 23.73%` |
 | **$100.00** | `7.41%` | `< 5.56%` | `5.56% to 9.26%` | `>= 9.26%` |
@@ -400,8 +315,7 @@ Each financial event posts **two balanced legs** (`DEBIT` and `CREDIT` of identi
 
 To prevent duplicate postings during at-least-once broker redeliveries or consumer restarts:
 - Automatic offset commits are disabled (`enable.auto.commit = False`).
-- Each ledger leg derives a deterministic 64-character SHA-256 hex key:
-  $$\text{idempotency\_key} = \text{SHA256}(\texttt{"\{txn\_id\}:\{entry\_type\}:\{direction\}:\{sequence\_no\}"})$$
+- Each ledger leg uses the SHA-256 hex digest of `{txn_id}:{entry_type}:{direction}:{sequence_no}` as its idempotency key.
 - Ledger writes execute `INSERT INTO ledger_entries ... ON CONFLICT (idempotency_key) DO NOTHING` inside a PostgreSQL transaction.
 - Malformed JSON or schema-invalid payloads are caught and published to `payments.dlq` with source topic, partition, offset, error details, and raw payload.
 - Redpanda offsets are committed **synchronously only after** the PostgreSQL transaction commits or Redpanda acknowledges the message on `payments.dlq`. A failed DLQ delivery stops the consumer and leaves the source offset uncommitted.
@@ -420,18 +334,7 @@ To prevent duplicate postings during at-least-once broker redeliveries or consum
 
 Adversaries adapt quickly once static rules or models block their initial pattern. Starting at Day `75` in our dataset, card-testing bots increase mean probe amounts from **`$8.09` to `$61.38`** and shift into previously quiet Merchant Category Codes (`4829` wire transfer, `5967` direct marketing, `5944` jewelry).
 
-```mermaid
-stateDiagram-v2
-    [*] --> Monitor: Scheduled Evaluation Window
-    Monitor --> Healthy: Max PSI <= 0.20 & EML Loss Within +15%
-    Healthy --> [*]
-    Monitor --> Retrain: Max PSI > 0.20 or Matured EML Loss > +15%
-    Retrain --> GateCheck: Recency-Weighted LightGBM + Isotonic Fit
-    GateCheck --> Promoted: All 4 Gates Pass
-    GateCheck --> Rejected: Any Gate Fails (Retain @champion)
-    Promoted --> [*]: Alias @champion Updated in MLflow
-    Rejected --> [*]: Candidate Logged as @challenger Only
-```
+![Drift triggers retraining and four checks determine whether to promote the challenger](docs/assets/model-promotion.svg)
 
 1. **Drift Detection (`src/mlops/drift_monitor.py`):**
    - **Immediate Proxy Drift (Label-Free):** Computes **Population Stability Index (PSI)** across monitored features and calibrated scores (both overall and fraud-segment distributions to detect `1:400` minority-class shifts) and exports an Evidently HTML report (`artifacts/drift_report.html`).
@@ -474,7 +377,19 @@ stateDiagram-v2
 
 *\*Note: On this pre-drift holdout split, isotonic-calibrated probabilities separated cleanly outside the narrow `+-25%` indifference band; widening `challenge_band_ratio` in `EMLConfig` expands 3DS step-up routing on noisier traffic.*
 
-### 10.4. Automated Verification & Chaos Test Suite (`pytest -v`)
+### 10.4. Automated Verification & Chaos Test Suite
+
+**20 passed in 62.71 seconds** on Linux with Python 3.14.4 and pytest 9.2.0. The run used `pytest -v --tb=short` with the Docker services running. Evidently emitted two deprecation warnings and MLflow emitted one.
+
+| Test module | Passed | Coverage |
+|---|---:|---|
+| [Feature parity](tests/test_feature_parity.py) | 2 | Redis and DuckDB window boundaries and 10,000 historical payments |
+| [Ledger replay](tests/test_ledger_chaos.py) | 1 | Duplicate deliveries, malformed messages and reconciliation |
+| [Model lifecycle](tests/test_mlops_lifecycle.py) | 1 | Drift detection, retraining and promotion |
+| [Payment integrity](tests/test_payment_integrity.py) | 12 | Simulated broker outcomes, retry conflicts and chargeback currency |
+| [Integration regressions](tests/test_review_fixes.py) | 4 | Orphan chargebacks, timestamp protection, retries and hold releases |
+
+#### Selected Test Scenarios
 
 | Test Case | Scenario & Injected Faults | Expected Assertion |
 |---|---|---|
@@ -592,7 +507,7 @@ MLFLOW_HTTP_REQUEST_TIMEOUT=5 python -m src.ml.train
 Use a dedicated test stack. The integration tests write payment events and ledger entries. To check retry handling, chargeback currency and broker failures without Docker or a trained model, run `python -m pytest -q tests/test_payment_integrity.py`.
 
 ```bash
-python -m pytest -v
+python -m pytest -v --tb=short
 ```
 
 ### Step 4. Start the FastAPI Scoring Engine & Score Live Payments

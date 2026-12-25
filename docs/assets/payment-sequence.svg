@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="620" viewBox="0 0 1000 620"><title>Payment authorization and asynchronous posting</title><rect width="100%" height="100%" rx="14" fill="#f8fafc"/>
+<rect x="18" y="18" width="124" height="40" fill="#111827" stroke="#111827" rx="8"/>
+<text x="80" y="44" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="white">Gateway</text>
+<path d="M80 58V596" stroke="#94a3b8" stroke-dasharray="5 5"/>
+<rect x="158" y="18" width="124" height="40" fill="#111827" stroke="#111827" rx="8"/>
+<text x="220" y="44" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="white">API</text>
+<path d="M220 58V596" stroke="#94a3b8" stroke-dasharray="5 5"/>
+<rect x="298" y="18" width="124" height="40" fill="#111827" stroke="#111827" rx="8"/>
+<text x="360" y="44" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="white">Redis</text>
+<path d="M360 58V596" stroke="#94a3b8" stroke-dasharray="5 5"/>
+<rect x="438" y="18" width="124" height="40" fill="#111827" stroke="#111827" rx="8"/>
+<text x="500" y="44" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="white">Postgres</text>
+<path d="M500 58V596" stroke="#94a3b8" stroke-dasharray="5 5"/>
+<rect x="578" y="18" width="124" height="40" fill="#111827" stroke="#111827" rx="8"/>
+<text x="640" y="44" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="white">Relay</text>
+<path d="M640 58V596" stroke="#94a3b8" stroke-dasharray="5 5"/>
+<rect x="718" y="18" width="124" height="40" fill="#111827" stroke="#111827" rx="8"/>
+<text x="780" y="44" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="white">Redpanda</text>
+<path d="M780 58V596" stroke="#94a3b8" stroke-dasharray="5 5"/>
+<rect x="858" y="18" width="124" height="40" fill="#111827" stroke="#111827" rx="8"/>
+<text x="920" y="44" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="white">Consumer</text>
+<path d="M920 58V596" stroke="#94a3b8" stroke-dasharray="5 5"/>
+<path d="M80 101 L220 101" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(220 101) rotate(0.0)"/>
+<text x="150.0" y="92" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Score payment</text>
+<path d="M220 146 L360 146" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(360 146) rotate(0.0)"/>
+<text x="290.0" y="137" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Read and update</text>
+<path d="M360 191 L220 191" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(220 191) rotate(180.0)"/>
+<text x="290.0" y="182" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Velocity data</text>
+<path d="M220 236 L500 236" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(500 236) rotate(0.0)"/>
+<text x="360.0" y="227" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Save decision and outbox event</text>
+<path d="M220 281 L80 281" stroke="#c72130" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#c72130" transform="translate(80 281) rotate(180.0)"/>
+<text x="150.0" y="272" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#c72130">Return decision</text>
+<path d="M640 326 L500 326" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(500 326) rotate(180.0)"/>
+<text x="570.0" y="317" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Claim batch</text>
+<path d="M640 371 L780 371" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(780 371) rotate(0.0)"/>
+<text x="710.0" y="362" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Publish events</text>
+<path d="M780 416 L640 416" stroke="#c72130" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#c72130" transform="translate(640 416) rotate(180.0)"/>
+<text x="710.0" y="407" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#c72130">Acknowledge</text>
+<path d="M640 461 L500 461" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(500 461) rotate(180.0)"/>
+<text x="570.0" y="452" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Mark published</text>
+<path d="M780 506 L920 506" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(920 506) rotate(0.0)"/>
+<text x="850.0" y="497" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Deliver event</text>
+<path d="M920 551 L500 551" stroke="#111827" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#111827" transform="translate(500 551) rotate(180.0)"/>
+<text x="710.0" y="542" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#111827">Commit debit and credit together</text>
+<path d="M920 596 L780 596" stroke="#c72130" stroke-width="2"/><path d="M0 0l-10 -5v10z" fill="#c72130" transform="translate(780 596) rotate(180.0)"/>
+<text x="850.0" y="587" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#c72130">Commit offset</text>
+</svg>
