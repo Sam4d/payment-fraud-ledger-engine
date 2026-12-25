@@ -10,7 +10,9 @@ from src.features.schema import FEATURE_COLUMNS
 @pytest.fixture
 def isolated_redis_store() -> RedisVelocityStore:
     prefix = f"test_parity_{uuid.uuid4().hex[:8]}"
-    store = RedisVelocityStore(settings.redis_url, key_prefix=prefix)
+    # Replay historical events on the same timeline as DuckDB. Live scoring
+    # keeps the wall-clock guard against stale and future client timestamps.
+    store = RedisVelocityStore(settings.redis_url, key_prefix=prefix, enforce_wall_clock=False)
     yield store
     keys = list(store.client.scan_iter(f"{prefix}:*"))
     if keys:

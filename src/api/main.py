@@ -8,7 +8,6 @@ from pathlib import Path
 import asyncpg
 import orjson
 from fastapi import FastAPI, HTTPException, Response
-from fastapi.responses import ORJSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 from src.api.model_loader import FraudModelEngine
@@ -103,7 +102,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Real-Time Payment Fraud Scoring & Ledger Engine",
     version="1.1.0",
-    default_response_class=ORJSONResponse,
     lifespan=lifespan,
 )
 

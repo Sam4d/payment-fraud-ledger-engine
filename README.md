@@ -167,7 +167,7 @@ Each component addresses a concrete latency, consistency, or operational require
 
 | Layer | Technology | Role in System | Engineering Rationale |
 |---|---|---|---|
-| **Inference API** | **FastAPI + Uvicorn (`uvloop`, `httptools`, `orjson`)** | Serves `/v1/score`, `/health`, and `/metrics` | Cython event loop (`uvloop`) and Rust-based `orjson` serialization cut HTTP and JSON overhead compared to standard `asyncio` and stdlib `json`. |
+| **Inference API** | **FastAPI + Uvicorn (`uvloop`, `httptools`, `orjson`)** | Serves `/v1/score`, `/health`, and `/metrics` | FastAPI serializes the scoring response through its response model. The service uses `orjson` for stored reason codes. |
 | **Online Features** | **Redis 7.4 Sorted Sets + Lua (`EVALSHA`)** | Computes real-time `1m`, `1h`, and `24h` card and merchant velocity | Running eviction, window reads, aggregation, and insertion inside one server-side Lua script keeps per-key updates atomic in a single round-trip. |
 | **Offline Features** | **DuckDB (`RANGE` Window SQL)** | Materializes historical point-in-time training matrices from Parquet | Vectorized C++ analytical engine computes 14 rolling temporal windows across 600,000 rows in `5.09s` locally without distributed cluster setup. |
 | **Primary Model** | **LightGBM 4.x** | Tabular fraud log-odds estimator | Outperforms the 3-layer MLP baseline on PR-AUC (`0.9819` vs `0.9719`) while running `4.8x` faster at single-row P99 (`0.231 ms` vs `1.115 ms`). |
@@ -191,6 +191,8 @@ Rolling velocity signals (such as *"how many transactions hit this card in the p
 2. **Dual-Codebase Drift:** Offline pipelines written in Pandas or Spark diverge in null handling, float division, or window eviction from online microservices rewritten in Python or Go.
 
 ### Shared Mathematical Window Contract
+
+**Historical replay.** The parity tests use `enforce_wall_clock=False` in an isolated Redis namespace so Redis and DuckDB use the same event timestamps. Live scoring replaces timestamps more than 24 hours old or more than 5 seconds ahead with the server time.
 
 Both the online Redis Lua script (`src/features/lua/velocity.lua`) and the offline DuckDB query (`src/features/offline_asof.py`) evaluate the same closed millisecond interval strictly prior to event timestamp $t$:
 
