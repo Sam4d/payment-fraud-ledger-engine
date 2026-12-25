@@ -1,0 +1,14 @@
+Splits | Train: 266,336 | Cal: 66,855 | Val: 66,890 | Test: 99,691
+
+=== MODEL BENCHMARK (Holdout Days 60-74) ===
+LightGBM (Calibrated) | PR-AUC=0.9819 | ROC-AUC=1.0000 | P99=0.209ms | SHAP P99=1.606ms
+Deep Tabular MLP      | PR-AUC=0.9719 | ROC-AUC=0.9999 | P99=0.433ms
+
+=== CALIBRATION ===
+Pre-cal  | ECE=0.000116 | Brier=0.000143
+Post-cal | ECE=0.000094 | Brier=0.000148
+
+=== EXPECTED MONETARY LOSS (Holdout 15d) ===
+Static F1 (thr=0.14) | Loss=$2,046.18 | Fraud Capture=97.0% | Decline=0.24%
+Dynamic EML Policy    | Loss=$545.21 | Fraud Capture=98.7% | Decline=0.27% | Challenge=0.00%
+Net EML Savings       | $1,500.97

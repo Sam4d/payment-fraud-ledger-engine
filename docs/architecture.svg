@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="314" viewBox="0 0 860 314" role="img"><title>Checkout · synchronous and Ledger · asynchronous</title><rect width="860" height="314" fill="#0d1117"/><g font-family="Arial, Helvetica, sans-serif">
+<text x="15" y="30" font-size="17" font-weight="700" text-anchor="start" fill="#ff786b">01</text>
+<text x="56" y="30" font-size="17" font-weight="700" text-anchor="start" fill="#b6c2ce">CHECKOUT · SYNCHRONOUS</text>
+<path d="M15 46H845" stroke="#39424e" stroke-width="1" fill="none"/>
+<text x="15" y="87" font-size="22" font-weight="700" text-anchor="start" fill="#f0f6fc">FastAPI + Redis</text>
+<text x="15" y="117" font-size="18" font-weight="400" text-anchor="start" fill="#b6c2ce">Read recent activity</text>
+<path d="M259 81h27m-8 -7l8 7 -8 7" stroke="#ff786b" stroke-width="2" fill="none"/>
+<text x="307" y="87" font-size="22" font-weight="700" text-anchor="start" fill="#f0f6fc">LightGBM + policy</text>
+<text x="307" y="117" font-size="18" font-weight="400" text-anchor="start" fill="#b6c2ce">Estimate risk and cost</text>
+<path d="M551 81h27m-8 -7l8 7 -8 7" stroke="#ff786b" stroke-width="2" fill="none"/>
+<text x="599" y="87" font-size="22" font-weight="700" text-anchor="start" fill="#f0f6fc">PostgreSQL</text>
+<text x="599" y="117" font-size="18" font-weight="400" text-anchor="start" fill="#b6c2ce">Save decision and event</text>
+<text x="15" y="185" font-size="17" font-weight="700" text-anchor="start" fill="#ff786b">02</text>
+<text x="56" y="185" font-size="17" font-weight="700" text-anchor="start" fill="#b6c2ce">LEDGER · ASYNCHRONOUS</text>
+<path d="M15 201H845" stroke="#39424e" stroke-width="1" fill="none"/>
+<text x="15" y="242" font-size="22" font-weight="700" text-anchor="start" fill="#f0f6fc">Outbox relay</text>
+<text x="15" y="272" font-size="18" font-weight="400" text-anchor="start" fill="#b6c2ce">Read pending events</text>
+<path d="M259 236h27m-8 -7l8 7 -8 7" stroke="#ff786b" stroke-width="2" fill="none"/>
+<text x="307" y="242" font-size="22" font-weight="700" text-anchor="start" fill="#f0f6fc">Redpanda</text>
+<text x="307" y="272" font-size="18" font-weight="400" text-anchor="start" fill="#b6c2ce">Deliver to consumers</text>
+<path d="M551 236h27m-8 -7l8 7 -8 7" stroke="#ff786b" stroke-width="2" fill="none"/>
+<text x="599" y="242" font-size="22" font-weight="700" text-anchor="start" fill="#f0f6fc">PostgreSQL</text>
+<text x="599" y="272" font-size="18" font-weight="400" text-anchor="start" fill="#b6c2ce">Post and reconcile entries</text>
+</g></svg>
