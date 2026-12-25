@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS outbox_events (
     published_at        TIMESTAMPTZ
 );
 
+CREATE UNIQUE INDEX uq_outbox_aggregate_topic ON outbox_events (aggregate_id, topic);
+
 CREATE INDEX idx_outbox_pending
     ON outbox_events (created_at ASC)
     WHERE status = 'PENDING';
@@ -74,6 +76,7 @@ CREATE TABLE IF NOT EXISTS reconciliation_discrepancies (
     discrepancy_type    VARCHAR(32) NOT NULL CHECK (discrepancy_type IN (
                             'UNBALANCED_DOUBLE_ENTRY',
                             'AMOUNT_MISMATCH',
+                            'UNRELEASED_HOLD_AFTER_SETTLEMENT',
                             'EXPIRED_AUTH_HOLD',
                             'SETTLEMENT_WITHOUT_AUTH'
                         )),

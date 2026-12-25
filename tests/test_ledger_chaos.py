@@ -1,7 +1,11 @@
 from __future__ import annotations
-import json, time, uuid
+
+import time
+import uuid
+
 import psycopg
-from confluent_kafka import Consumer, Producer
+from confluent_kafka import Producer
+
 from src.common.config import settings
 from src.common.schemas import AuthorizedEvent, DecisionAction, SettlementEvent
 from src.streaming.consumers import consume_until_idle
@@ -64,11 +68,11 @@ def test_idempotent_duplicate_replay_and_dlq_quarantine() -> None:
     replay_stats = consume_until_idle(group_id=f"{group}_replay", idle_polls=4)
     assert replay_stats["ledger_rows"] == 0, f"Duplicate ledger postings on replay: {replay_stats}"
 
-    # 6. Verify exact ledger row count (51 txns * 2 entry types * 2 double-entry sides = 204 rows)
+    # 6. Verify exact ledger row count (51 txns * hold, release and settlement * 2 sides = 306 rows)
     with psycopg.connect(settings.postgres_dsn) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM ledger_entries WHERE txn_id = ANY(%s::uuid[])", (txn_ids,))
-            assert cur.fetchone()[0] == 51 * 4
+            assert cur.fetchone()[0] == 51 * 6
 
             cur.execute(
                 """
@@ -84,5 +88,6 @@ def test_idempotent_duplicate_replay_and_dlq_quarantine() -> None:
         # 7. Verify reconciler finds 0 unbalanced entries and catches the 1 injected mismatch
         report = run_reconciliation(conn, txn_ids=txn_ids)
         assert report["unbalanced_double_entry"] == 0
+        assert report["unreleased_holds"] == 0
         assert report["amount_mismatches"] == 1
         assert report["settlement_without_auth"] == 0

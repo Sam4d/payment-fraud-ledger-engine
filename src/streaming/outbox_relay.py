@@ -1,8 +1,14 @@
 from __future__ import annotations
-import argparse, json, time
+
+import argparse
+import json
+import time
+
 import psycopg
 from confluent_kafka import Producer
+
 from src.common.config import settings
+from src.streaming.delivery import DeliveryBatch
 
 
 def make_producer() -> Producer:
@@ -34,10 +40,11 @@ def relay_batch(conn: psycopg.Connection, producer: Producer, batch_size: int = 
             if not rows:
                 return 0
 
+            batch = DeliveryBatch(producer)
             delivered: list[str] = []
             for event_id, topic, partition_key, payload in rows:
                 body = json.dumps(payload).encode("utf-8") if isinstance(payload, dict) else str(payload).encode("utf-8")
-                producer.produce(
+                batch.send(
                     topic=topic,
                     key=partition_key.encode("utf-8"),
                     value=body,
@@ -45,9 +52,7 @@ def relay_batch(conn: psycopg.Connection, producer: Producer, batch_size: int = 
                 )
                 delivered.append(str(event_id))
 
-            remaining = producer.flush(timeout=10.0)
-            if remaining > 0:
-                raise RuntimeError(f"{remaining} outbox messages failed to flush to Redpanda")
+            batch.confirm(timeout=10.0)
 
             cur.execute(
                 """

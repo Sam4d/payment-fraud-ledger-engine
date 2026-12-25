@@ -1,4 +1,5 @@
 from __future__ import annotations
+
 import time
 import uuid
 from contextlib import asynccontextmanager
@@ -6,15 +7,15 @@ from pathlib import Path
 
 import asyncpg
 import orjson
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import ORJSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 
 from src.api.model_loader import FraudModelEngine
 from src.common.config import settings
 from src.common.schemas import (
-    AuthRequest,
     AuthorizedEvent,
+    AuthRequest,
     DecisionAction,
     ReasonCode,
     ScoringDecision,
@@ -31,6 +32,13 @@ SCORING_LATENCY = Histogram(
 DECISIONS_TOTAL = Counter("decisions_total", "Total scoring decisions", ["action"])
 REDIS_FALLBACKS = Counter("redis_fallback_total", "Redis timeouts degraded to zero defaults")
 
+_LOOKUP_AUTHORIZATION = """
+SELECT card_token, merchant_id, mcc, amount_cents, currency, decision, raw_score, calibrated_prob, model_version,
+       reason_codes, degraded_features
+FROM authorizations
+WHERE txn_id = $1
+"""
+
 ZERO_VEL = (0, 0, 0, 0, 0, 0, 0)
 
 
@@ -42,18 +50,20 @@ def _clamp_wall_clock_ms(event_ts_ms: int, server_now_ms: int) -> int:
 
 def _decision_from_existing_row(
     row: asyncpg.Record,
-    txn_id: uuid.UUID,
-    amount_cents: int,
+    req: AuthRequest,
     eml_cfg,
     elapsed_ms: float,
 ) -> ScoringDecision:
+    for field in ("card_token", "merchant_id", "mcc", "amount_cents", "currency"):
+        if row[field] != getattr(req, field):
+            raise HTTPException(status_code=409, detail="txn_id already used for a different payment")
     cal_prob = float(row["calibrated_prob"])
-    _, el_app, el_dec = decide_transaction(cal_prob, amount_cents, eml_cfg)
+    _, el_app, el_dec = decide_transaction(cal_prob, row["amount_cents"], eml_cfg)
     raw_rc = row["reason_codes"]
     rc_items = orjson.loads(raw_rc) if isinstance(raw_rc, (str, bytes)) else raw_rc
     reasons = [ReasonCode.model_validate(r) for r in rc_items]
     return ScoringDecision(
-        txn_id=txn_id,
+        txn_id=req.txn_id,
         decision=DecisionAction(row["decision"]),
         raw_score=round(float(row["raw_score"]), 6),
         calibrated_prob=round(cal_prob, 6),
@@ -114,18 +124,13 @@ async def score_transaction(req: AuthRequest) -> ScoringDecision:
 
     # 0. Idempotency fast-path: do not mutate Redis velocity or re-queue outbox on retries
     existing = await app.state.pg_pool.fetchrow(
-        """
-        SELECT decision, raw_score, calibrated_prob, model_version,
-               reason_codes, degraded_features
-        FROM authorizations
-        WHERE txn_id = $1
-        """,
+        _LOOKUP_AUTHORIZATION,
         req.txn_id,
     )
     if existing is not None:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         return _decision_from_existing_row(
-            existing, req.txn_id, req.amount_cents, app.state.model.eml_cfg, elapsed_ms
+            existing, req, app.state.model.eml_cfg, elapsed_ms
         )
 
     server_now_ms = int(time.time() * 1000)
@@ -225,19 +230,14 @@ async def score_transaction(req: AuthRequest) -> ScoringDecision:
                 )
             else:
                 winner = await conn.fetchrow(
-                    """
-                    SELECT decision, raw_score, calibrated_prob, model_version,
-                           reason_codes, degraded_features
-                    FROM authorizations
-                    WHERE txn_id = $1
-                    """,
+                    _LOOKUP_AUTHORIZATION,
                     req.txn_id,
                 )
 
     total_ms = (time.perf_counter() - t0) * 1000.0
     if inserted_id is None and winner is not None:
         return _decision_from_existing_row(
-            winner, req.txn_id, req.amount_cents, app.state.model.eml_cfg, total_ms
+            winner, req, app.state.model.eml_cfg, total_ms
         )
 
     SCORING_LATENCY.observe(total_ms / 1000.0)

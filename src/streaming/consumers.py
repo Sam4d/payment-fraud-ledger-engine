@@ -1,8 +1,11 @@
 from __future__ import annotations
+
 import json
+
 import psycopg
 from confluent_kafka import Consumer, Producer
 from pydantic import ValidationError
+
 from src.common.config import settings
 from src.common.schemas import (
     AuthorizedEvent,
@@ -11,6 +14,7 @@ from src.common.schemas import (
     SettlementEvent,
     make_idempotency_key,
 )
+from src.streaming.delivery import DeliveryBatch
 
 
 class OrphanTransactionError(ValueError):
@@ -66,8 +70,15 @@ def _insert_double_entry(
     return inserted
 
 
-def process_message(conn: psycopg.Connection, topic: str, raw_value: bytes) -> int:
+def _lock_payment(cur: psycopg.Cursor, txn_id) -> None:
+    # Different partitions can deliver the hold and settlement concurrently.
+    cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s::text, 0))", (str(txn_id),))
+
+
+def process_message(conn: psycopg.Connection, topic: str, raw_value: bytes | None) -> int:
     """Validate event and post balanced, idempotent double-entry ledger rows."""
+    if raw_value is None:
+        raise ValueError("Missing event payload")
     payload = json.loads(raw_value.decode("utf-8"))
     with conn.transaction():
         with conn.cursor() as cur:
@@ -75,6 +86,7 @@ def process_message(conn: psycopg.Connection, topic: str, raw_value: bytes) -> i
                 ev = AuthorizedEvent.model_validate(payload)
                 if ev.decision != DecisionAction.APPROVE:
                     return 0
+                _lock_payment(cur, ev.txn_id)
                 debit_hold = f"card_hold:{ev.card_token}"
                 credit_hold = f"merch_pending:{ev.merchant_id}"
                 inserted = _insert_double_entry(
@@ -114,6 +126,7 @@ def process_message(conn: psycopg.Connection, topic: str, raw_value: bytes) -> i
 
             if topic == settings.topic_settled:
                 ev = SettlementEvent.model_validate(payload)
+                _lock_payment(cur, ev.txn_id)
                 inserted = _insert_double_entry(
                     cur,
                     str(ev.txn_id),
@@ -156,10 +169,11 @@ def process_message(conn: psycopg.Connection, topic: str, raw_value: bytes) -> i
             if topic == settings.topic_chargebacks:
                 ev = ChargebackEvent.model_validate(payload)
                 cur.execute(
-                    "SELECT 1 FROM authorizations WHERE txn_id = %s",
+                    "SELECT currency FROM authorizations WHERE txn_id = %s",
                     (str(ev.txn_id),),
                 )
-                if cur.fetchone() is None:
+                authorization = cur.fetchone()
+                if authorization is None:
                     raise OrphanTransactionError(
                         f"Chargeback references unknown authorization txn_id={ev.txn_id}"
                     )
@@ -185,7 +199,7 @@ def process_message(conn: psycopg.Connection, topic: str, raw_value: bytes) -> i
                     "card_issuer_recovery",
                     "CHARGEBACK",
                     ev.amount_cents,
-                    "USD",
+                    authorization[0],
                     ev.chargeback_ts_ms,
                     sequence_no=1,
                 )
@@ -251,11 +265,12 @@ def consume_until_idle(
                             "offset": msg.offset(),
                             "error_type": type(exc).__name__,
                             "error": str(exc),
-                            "raw_payload": msg.value().decode("utf-8", errors="replace"),
+                            "raw_payload": (msg.value() or b"").decode("utf-8", errors="replace"),
                         }
                     ).encode("utf-8")
-                    dlq_producer.produce(settings.topic_dlq, value=dlq_body)
-                    dlq_producer.flush(timeout=5.0)
+                    batch = DeliveryBatch(dlq_producer)
+                    batch.send(settings.topic_dlq, value=dlq_body)
+                    batch.confirm(timeout=5.0)
                     stats["dlq"] += 1
 
                 consumer.commit(message=msg, asynchronous=False)

@@ -317,10 +317,10 @@ A $\pm 25\%$ band around $p^*(A)$ routes borderline transactions to **3-D Secure
 
 | Transaction Amount ($A$) | Indifference $p^*(A)$ | `APPROVE` Region | `CHALLENGE` Band (3DS) | `DECLINE` Region |
 |---:|---:|---:|---:|---:|
-| **$10.00** | `19.01%` | `< 14.26%` | `14.26% to 23.76%` | `>= 23.76%` |
+| **$10.00** | `18.98%` | `< 14.24%` | `14.24% to 23.73%` | `>= 23.73%` |
 | **$100.00** | `7.41%` | `< 5.56%` | `5.56% to 9.26%` | `>= 9.26%` |
-| **$1,000.00** | `2.66%` | `< 2.00%` | `2.00% to 3.33%` | `>= 3.33%` |
-| **$4,000.00** | `2.14%` | `< 1.61%` | `1.61% to 2.68%` | `>= 2.68%` |
+| **$1,000.00** | `2.66%` | `< 1.99%` | `1.99% to 3.32%` | `>= 3.32%` |
+| **$4,000.00** | `2.14%` | `< 1.60%` | `1.60% to 2.67%` | `>= 2.67%` |
 
 Under these modeled cost assumptions on the 15-day holdout split (`99,691` transactions), dynamic EML reduces realized loss from **`$2,046.18` to `$545.21`** (**`$1,500.97` net savings, a `73.4%` reduction**) while raising fraud capture from **`97.0%` to `98.7%`**.
 
@@ -360,13 +360,15 @@ Risk analysts and adverse-action reviews require transparent explanations rather
 
 ## 07. Low-Latency FastAPI Scoring Engine
 
-`src/api/main.py` and `src/api/model_loader.py` are structured to stay well inside a **38 ms end-to-end P99 budget** at **500 req/s** on typical multi-core Linux hosts:
+`src/api/main.py` and `src/api/model_loader.py` target **38 ms end-to-end P99** at **500 req/s**. Measure both figures with Locust on the deployment host. The single-row model benchmark excludes Redis, PostgreSQL and HTTP overhead.
 
 1. **Zero Pandas on the Hot Path:** Building a single-row `pd.DataFrame` per request adds avoidable Python metadata overhead; `build_feature_vector()` populates a pre-typed 22-element `np.float64` vector directly.
 2. **Single-Threaded Booster Under Multi-Worker Uvicorn:** Pinning `num_threads = 1` on each LightGBM instance avoids OpenMP thread-pool contention across the 4 Uvicorn worker processes under concurrent load.
 3. **Single-Round-Trip Redis Pipeline:** Both card and merchant `EVALSHA` commands execute in one pipelined async socket round-trip (`max_connections=128`).
 4. **Binary-Protocol `asyncpg` Pool:** Connection pooling (`min_size=4, max_size=24`) writes `authorizations` and `outbox_events` in a single ACID commit without ORM translation overhead.
 5. **Prometheus Instrumentation (`/metrics`):** Exposes `scoring_latency_seconds` (histogram buckets at `5, 10, 15, 20, 30, 38, 50, 100, 250 ms`), `decisions_total{action}`, and `redis_fallback_total`.
+
+**Payment retries.** Reuse the same `txn_id` when retrying a request. A stored authorization returns its original decision. Changing the card token, merchant ID, MCC, amount or currency under that ID returns HTTP `409 Conflict`. Use a fresh UUID to score another payment.
 
 ![Hot-Path Latency Budget Waterfall](docs/assets/latency_budget_breakdown.png)
 
@@ -381,7 +383,7 @@ Publishing directly to Kafka/Redpanda inside an HTTP handler after committing to
 In `src/api/main.py` and `src/streaming/outbox_relay.py`:
 1. `/v1/score` writes both `authorizations` and a `PENDING` row in `outbox_events` inside **one PostgreSQL ACID transaction**.
 2. `outbox_relay.py` claims batches of pending rows using `SELECT ... FOR UPDATE SKIP LOCKED` (backed by a partial index `WHERE status = 'PENDING'`), allowing multiple relay instances to poll concurrently without row lock contention.
-3. After Redpanda confirms delivery (`enable.idempotence=True`, `acks=all`, `producer.flush()`), the relay marks those rows `PUBLISHED`.
+3. The relay marks a batch `PUBLISHED` only after every delivery callback reports success. If a delivery fails or times out, the batch stays `PENDING`. Restart the relay to retry it. Some messages may arrive twice.
 
 ### Idempotent Double-Entry Accounting (`src/streaming/consumers.py`)
 
@@ -391,7 +393,8 @@ Each financial event posts **two balanced legs** (`DEBIT` and `CREDIT` of identi
 |---|---|---|---|---|
 | `payments.authorized` (`APPROVE`) | `AUTH_HOLD` | `card_hold:{card_token}` | `merch_pending:{merchant_id}` | Places authorization hold on cardholder funds |
 | `payments.settled` | `SETTLEMENT` | `network_clearing` | `merch_payable:{merchant_id}` | Clears settled funds into merchant payable |
-| `payments.chargebacks` | `CHARGEBACK` | `merchant_chargeback_loss` | `card_issuer_recovery` | Reverses disputed fraud amount + records chargeback event |
+| Hold and settlement received in either order | `AUTH_RELEASE` | `merch_pending:{merchant_id}` | `card_hold:{card_token}` | Releases the original hold once, even for a partial settlement |
+| `payments.chargebacks` | `CHARGEBACK` | `merchant_chargeback_loss` | `card_issuer_recovery` | Posts the disputed amount in the authorization currency |
 
 To prevent duplicate postings during at-least-once broker redeliveries or consumer restarts:
 - Automatic offset commits are disabled (`enable.auto.commit = False`).
@@ -399,7 +402,7 @@ To prevent duplicate postings during at-least-once broker redeliveries or consum
   $$\text{idempotency\_key} = \text{SHA256}(\texttt{"\{txn\_id\}:\{entry\_type\}:\{direction\}:\{sequence\_no\}"})$$
 - Ledger writes execute `INSERT INTO ledger_entries ... ON CONFLICT (idempotency_key) DO NOTHING` inside a PostgreSQL transaction.
 - Malformed JSON or schema-invalid payloads are caught and published to `payments.dlq` with source topic, partition, offset, error details, and raw payload.
-- Redpanda offsets are committed **synchronously only after** the PostgreSQL transaction commits or the poison pill flushes to `payments.dlq`.
+- Redpanda offsets are committed **synchronously only after** the PostgreSQL transaction commits or Redpanda acknowledges the message on `payments.dlq`. A failed DLQ delivery stops the consumer and leaves the source offset uncommitted.
 
 ### Automated Reconciliation Worker (`src/streaming/reconciler.py`)
 
@@ -407,6 +410,7 @@ To prevent duplicate postings during at-least-once broker redeliveries or consum
 - **`UNBALANCED_DOUBLE_ENTRY`:** Detects any `(txn_id, entry_type)` where `SUM(DEBIT) != SUM(CREDIT)`.
 - **`AMOUNT_MISMATCH`:** Detects settled amounts that differ from the original authorized hold (such as partial captures or over-settlements).
 - **`SETTLEMENT_WITHOUT_AUTH`:** Detects orphan settlement entries lacking a prior `AUTH_HOLD`.
+- **`UNRELEASED_HOLD_AFTER_SETTLEMENT`** flags a remaining hold balance after settlement.
 
 ---
 
@@ -470,12 +474,12 @@ stateDiagram-v2
 
 ### 10.4. Automated Verification & Chaos Test Suite (`pytest -v`)
 
-| Test Case | Scenario & Injected Faults | Verified Assertion | Observed Time | Result |
-|---|---|---|---:|---|
-| `test_edge_cases_exact_parity` | Cold start, same-millisecond timestamp ties, exact `60,000 ms` and `86,400,001 ms` window eviction boundaries | `max(abs(redis - duckdb)) < 1e-6` | `< 1.0s` | **PASSED** |
-| `test_10k_chronological_replay_parity` | Sequential replay of 10,000 transactions across all 22 features | `max(abs(redis - duckdb)) < 1e-6` | `~5.5s` | **PASSED** |
-| `test_idempotent_duplicate_replay_and_dlq_quarantine` | 51 txns + `20%` duplicate Redpanda deliveries + 5 malformed JSON poison pills + full second consumer-group replay + 1 settlement mismatch | `0` duplicate ledger rows (`204` exact rows), `SUM(DEBIT) == SUM(CREDIT)`, `>= 5` DLQ messages, `1/1` mismatch flagged | `~17.5s` | **PASSED** |
-| `test_drift_triggers_retrain_and_promotion_gate` | Drifted Days `75-89` evaluated via Evidently + recency-weighted retrain + 4-stage MLflow promotion gate | `retrain_triggered == True`, HTML report generated, Challenger passes all 4 gates and promotes to `@champion` | `~17.1s` | **PASSED** |
+| Test Case | Scenario & Injected Faults | Expected Assertion |
+|---|---|---|
+| `test_edge_cases_exact_parity` | Cold start, same-millisecond timestamp ties, exact `60,000 ms` and `86,400,001 ms` window eviction boundaries | `max(abs(redis - duckdb)) < 1e-6` |
+| `test_10k_chronological_replay_parity` | Sequential replay of 10,000 transactions across all 22 features | `max(abs(redis - duckdb)) < 1e-6` |
+| `test_idempotent_duplicate_replay_and_dlq_quarantine` | 51 txns + `20%` duplicate Redpanda deliveries + 5 malformed JSON poison pills + full second consumer-group replay + 1 settlement mismatch | `0` duplicate ledger rows (`306` rows including hold releases), `SUM(DEBIT) == SUM(CREDIT)`, `>= 5` DLQ messages, `1/1` mismatch flagged |
+| `test_drift_triggers_retrain_and_promotion_gate` | Drifted Days `75-89` evaluated via Evidently + recency-weighted retrain + 4-stage MLflow promotion gate | `retrain_triggered == True`, HTML report generated, Challenger passes all 4 gates and promotes to `@champion` |
 
 ---
 
@@ -525,9 +529,11 @@ payment-fraud-ledger-engine/
 ├── docs/assets/                        # Generated benchmark, calibration, latency & drift charts
 └── tests/
     ├── test_feature_parity.py          # Edge-case + 10,000-row online/offline parity tests
+    ├── test_payment_integrity.py       # Retry conflicts, chargeback currency & broker delivery
+    ├── test_review_fixes.py            # Integration tests for retries, holds, DLQ & clock skew
     ├── test_ledger_chaos.py            # Duplicate replay, poison-pill DLQ & reconciliation tests
     ├── test_mlops_lifecycle.py         # Drift detection & automated MLflow promotion gate test
-    └── load/locustfile.py              # 500 req/s sustained FastHttpUser load generator
+    └── load/locustfile.py              # 500 req/s target FastHttpUser load generator
 ```
 
 ---
@@ -550,7 +556,7 @@ payment-fraud-ledger-engine/
 ### Step 1. Clone, Install Dependencies & Boot Infrastructure
 
 ```bash
-git clone [https://github.com/Sam4d/payment-fraud-ledger-engine.git](https://github.com/Sam4d/payment-fraud-ledger-engine.git)
+git clone https://github.com/Sam4d/payment-fraud-ledger-engine.git
 cd payment-fraud-ledger-engine
 
 python3 -m venv .venv && source .venv/bin/activate
@@ -563,6 +569,8 @@ docker exec fraud_postgres psql -U fraud_user -d fraud_engine -c "\dt"
 docker exec fraud_redpanda rpk topic list
 docker exec fraud_redis redis-cli ping
 ```
+
+For an existing PostgreSQL volume, back up the database and review [the migration](src/common/db_migrate.py) before running `python -m src.common.db_migrate`. It updates the ledger and reconciliation constraints and removes duplicate outbox rows before creating the unique index. Fresh volumes use the updated schema automatically.
 
 ### Step 2. Generate 90-Day Dataset, Build ASOF Features & Train Champion
 
@@ -579,20 +587,22 @@ MLFLOW_HTTP_REQUEST_TIMEOUT=5 python -m src.ml.train
 
 ### Step 3. Run the Full Automated Test Suite
 
+Use a dedicated test stack. The integration tests write payment events and ledger entries. To check retry handling, chargeback currency and broker failures without Docker or a trained model, run `python -m pytest -q tests/test_payment_integrity.py`.
+
 ```bash
-pytest -v
+python -m pytest -v
 ```
 
 ### Step 4. Start the FastAPI Scoring Engine & Score Live Payments
 
 ```bash
-uvicorn src.api.main:app --host 0.0.0.0 --port 8020 --workers 4 --loop uvloop --http httptools --no-access-log
+uvicorn src.api.main:app --host 127.0.0.1 --port 8020 --workers 4 --loop uvloop --http httptools --no-access-log
 ```
 
 In a second terminal, send a **high-risk cross-border quasi-cash/crypto request** (`MCC 6051`, `$850.00`, CNP):
 
 ```bash
-curl -s -X POST [http://127.0.0.1:8020/v1/score](http://127.0.0.1:8020/v1/score) \
+curl -s -X POST http://127.0.0.1:8020/v1/score \
   -H "Content-Type: application/json" \
   -d '{
     "txn_id": "550e8400-e29b-41d4-a716-446655440000",
@@ -650,7 +660,7 @@ curl -s -X POST [http://127.0.0.1:8020/v1/score](http://127.0.0.1:8020/v1/score)
 Send a **low-risk domestic chip-present grocery transaction** (`MCC 5411`, `$42.50`, US):
 
 ```bash
-curl -s -X POST [http://127.0.0.1:8020/v1/score](http://127.0.0.1:8020/v1/score) \
+curl -s -X POST http://127.0.0.1:8020/v1/score \
   -H "Content-Type: application/json" \
   -d '{
     "txn_id": "550e8400-e29b-41d4-a716-446655440001",
@@ -681,8 +691,8 @@ python -m src.streaming.reconciler
 ### Step 6. Run 500 req/s Load Test & Drift/Promotion Pipeline
 
 ```bash
-# Sustained 500 req/s benchmark (50 FastHttpUsers * 10 req/s each for 30s)
-locust -f tests/load/locustfile.py --headless --host [http://127.0.0.1:8020](http://127.0.0.1:8020) -u 50 -r 25 -t 30s --only-summary
+# Target 500 req/s (50 FastHttpUsers * 10 req/s each for 30s)
+locust -f tests/load/locustfile.py --headless --host http://127.0.0.1:8020 -u 50 -r 25 -t 30s --only-summary
 
 # Execute Evidently drift report + automated MLflow Challenger/Champion promotion gate
 python -m src.mlops.drift_monitor

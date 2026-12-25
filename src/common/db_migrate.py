@@ -1,6 +1,9 @@
 from __future__ import annotations
+
 from pathlib import Path
+
 import psycopg
+
 from src.common.config import settings
 
 
@@ -25,7 +28,7 @@ def patch_init_sql(sql_path: Path = Path("infra/postgres/init/01_schema.sql")) -
 
 def migrate_live_db(dsn: str | None = None) -> None:
     target_dsn = dsn or settings.postgres_dsn
-    with psycopg.connect(target_dsn, autocommit=True) as conn:
+    with psycopg.connect(target_dsn) as conn:
         with conn.cursor() as cur:
             # 1. Widen entry_type check constraint on ledger_entries if present
             cur.execute(
@@ -44,7 +47,7 @@ def migrate_live_db(dsn: str | None = None) -> None:
                 """
                 ALTER TABLE ledger_entries
                 ADD CONSTRAINT chk_ledger_entry_type
-                CHECK (entry_type IN ('AUTH_HOLD', 'AUTH_RELEASE', 'SETTLEMENT', 'CHARGEBACK'))
+                CHECK (entry_type IN ('AUTH_HOLD', 'AUTH_RELEASE', 'SETTLEMENT', 'CHARGEBACK', 'CHARGEBACK_FEE'))
                 """
             )
 
@@ -63,6 +66,17 @@ def migrate_live_db(dsn: str | None = None) -> None:
                 cur.execute(
                     f'ALTER TABLE reconciliation_discrepancies DROP CONSTRAINT IF EXISTS "{conname}"'
                 )
+
+            cur.execute(
+                """
+                ALTER TABLE reconciliation_discrepancies
+                ADD CONSTRAINT chk_discrepancy_type
+                CHECK (discrepancy_type IN (
+                    'UNBALANCED_DOUBLE_ENTRY', 'AMOUNT_MISMATCH', 'EXPIRED_AUTH_HOLD',
+                    'SETTLEMENT_WITHOUT_AUTH', 'UNRELEASED_HOLD_AFTER_SETTLEMENT'
+                ))
+                """
+            )
 
             # 3. Deduplicate any historic duplicate outbox rows, then enforce unique index
             cur.execute(
